@@ -1731,6 +1731,14 @@ body.rp-open{ overflow:hidden; }
     position:absolute; top:9px; right:9px; width:28px; height:28px; border:none; border-radius:50%;
     background:rgba(20,18,16,.65); color:#fff; cursor:pointer;
   }
+  .model-photo img{ cursor:crosshair; }
+  .model-face{ display:flex; align-items:center; gap:14px; margin-top:12px; }
+  .model-face[hidden]{ display:none; }
+  .model-face > img{ width:96px; height:96px; flex-shrink:0; border-radius:50%; border:3px solid var(--model); }
+  .model-face-ctrl{ display:flex; flex-direction:column; gap:4px; font-size:12.5px; color:var(--ink-soft); flex:1; min-width:0; }
+  .model-face-ctrl b{ color:var(--ink); font-size:13.5px; }
+  .model-face-ctrl label{ display:flex; align-items:center; gap:8px; }
+  .model-face-ctrl input{ flex:1; max-width:220px; accent-color:var(--model); }
   .model-body label.f-label{ display:block; margin-top:14px; }
   .model-body textarea{ min-height:64px; }
   .model-foot{ display:flex; justify-content:space-between; gap:10px; font-size:12px; color:var(--ink-soft); margin-top:6px; }
@@ -1845,6 +1853,14 @@ body.rp-open{ overflow:hidden; }
         <input type="file" accept="image/*" id="model_photo_input" style="display:none;">
       </div>
       <div id="modelPhoto"></div>
+      <div class="model-face" id="modelFace" hidden>
+        <img id="modelFaceImg" alt="Prévia do rosto">
+        <div class="model-face-ctrl">
+          <b>Rosto na bolinha do PDF</b>
+          <span>Toque no rosto, na foto, para centralizar.</span>
+          <label>Zoom <input type="range" id="model_zoom" min="1" max="6" step="0.1"></label>
+        </div>
+      </div>
       <label class="f-label" for="model_obs">Observação sobre o modelo</label>
       <textarea id="model_obs" rows="2" maxlength="300" placeholder="ex: manter o mesmo cabelo da foto"></textarea>
       <div class="model-foot"><span>Vale para todas as referências deste lote.</span><span id="modelStatus" aria-live="polite"></span></div>
@@ -2880,11 +2896,13 @@ async function loadFichasFromSupabase(){
     try{
       const { data: u } = await sb.auth.getUser();
       currentUserId = u && u.user ? u.user.id : null;
+      modeloLiberado = loginTemModelo(u && u.user);
       lotes = readLotesFromUser(u && u.user);
     }catch(e){ lotes = []; }
     const ajustadas = reconcileLotes();
     const lembrado = recallActive();
     activeLoteId = loteById(lembrado) ? lembrado : lotes[0].id;
+    if(modeloLiberado) await Promise.all(Object.values(modelos).filter(m=>m.foto && !m.rosto).map(m=>gerarRosto(m).catch(()=>{})));
     renderLotes();
     renderSavedList();
     if(ajustadas.length) upsertRefs(ajustadas, false);
@@ -2937,6 +2955,14 @@ const IC = {
    Fica na mesma tabela "fichas", em uma linha própria marcada com data._tipo = 'modelo_lote'.
    Não vai nos metadados do usuário porque a foto é grande demais para o token de login. */
 const MODELO_TIPO = 'modelo_lote';
+// Só estes logins veem o campo de modelo (e só o PDF deles muda). Para liberar outro, inclua o usuário aqui.
+const LOGINS_COM_MODELO = ['kiko.pv8', 'kikobaby.p28', 'kikotimeless.pv28'];
+const ROSTO_PX = 417;        // tamanho fixo da bolinha; o site de prompts usa isso para ignorá-la
+let modeloLiberado = false;
+function loginTemModelo(user){
+  const email = ((user && user.email) || '').toLowerCase();
+  return email.endsWith('@cliente.local') && LOGINS_COM_MODELO.includes(email.split('@')[0]);
+}
 let modelos = {};            // lote_id -> registro do modelo
 let _modelOpen = false;
 let _modelShownLote = null;
@@ -2945,6 +2971,7 @@ let _modelQueue = Promise.resolve();
 const MODEL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>';
 
 function modeloDoLote(id){
+  if(!modeloLiberado) return null;
   const m = modelos[id];
   return (m && (m.foto || (m.obs||'').trim())) ? m : null;
 }
@@ -2952,13 +2979,43 @@ function ensureModelo(loteId){
   if(!modelos[loteId]) modelos[loteId] = { _tipo:MODELO_TIPO, _id:makeId(), lote_id:loteId, foto:null, obs:'' };
   return modelos[loteId];
 }
+// recorta um quadrado em volta do ponto escolhido (vira bolinha na tela e no PDF)
+function gerarRosto(m){
+  return new Promise((resolve,reject)=>{
+    const foto = m.foto;
+    if(!foto) return resolve();
+    const f = m.foco || (m.foco = { x:0.5, y:0.3, zoom:1.5 });
+    const img = new Image();
+    img.onload = ()=>{
+      if(m.foto !== foto) return resolve();
+      const lado = Math.min(img.width, img.height) / f.zoom;
+      const sx = Math.min(Math.max(f.x*img.width - lado/2, 0), img.width - lado);
+      const sy = Math.min(Math.max(f.y*img.height - lado/2, 0), img.height - lado);
+      const c = document.createElement('canvas');
+      c.width = c.height = ROSTO_PX;
+      c.getContext('2d').drawImage(img, sx, sy, lado, lado, 0, 0, ROSTO_PX, ROSTO_PX);
+      m.rosto = c.toDataURL('image/jpeg', 0.9);
+      resolve();
+    };
+    img.onerror = reject;
+    img.src = foto.dataUrl;
+  });
+}
+async function ajustarRosto(loteId, mudanca, delay){
+  const m = modelos[loteId];
+  if(!m || !m.foto) return;
+  m.foco = Object.assign({ x:0.5, y:0.3, zoom:1.5 }, m.foco, mudanca);
+  await gerarRosto(m);
+  modeloAlterado(loteId, delay);
+  if(activeLoteId === loteId){ el('modelFaceImg').src = m.rosto; el('modelAvatar').innerHTML = `<img src="${m.rosto}" alt="">`; }
+}
 function setModelStatus(t){ const n = el('modelStatus'); if(n) n.textContent = t; }
 
 function renderModelCard(){
   const l = activeLote();
   const card = el('modelCard');
   if(!card) return;
-  if(!l){ card.style.display = 'none'; return; }
+  if(!l || !modeloLiberado){ card.style.display = 'none'; return; }
   card.style.display = '';
   const trocou = _modelShownLote !== l.id;
   if(trocou){ _modelShownLote = l.id; _modelOpen = false; setModelStatus(''); }
@@ -2969,7 +3026,9 @@ function renderModelCard(){
   el('modelBody').hidden = !_modelOpen;
   el('modelToggle').setAttribute('aria-expanded', _modelOpen ? 'true' : 'false');
   el('modelChev').textContent = _modelOpen ? '−' : '+';
-  el('modelAvatar').innerHTML = foto ? `<img src="${foto.dataUrl}" alt="">` : MODEL_ICON;
+  el('modelAvatar').innerHTML = foto ? `<img src="${m.rosto || foto.dataUrl}" alt="">` : MODEL_ICON;
+  el('modelFace').hidden = !(foto && m.rosto);
+  if(foto && m.rosto){ el('modelFaceImg').src = m.rosto; el('model_zoom').value = (m.foco && m.foco.zoom) || 1.5; }
   el('modelSub').textContent = foto ? 'Foto do modelo adicionada no ' + lf(l)
     : (obs.trim() ? 'Observação adicionada no ' + lf(l) : 'Toque para adicionar foto e observação');
   el('modelDzText').innerHTML = foto
@@ -2978,8 +3037,13 @@ function renderModelCard(){
   el('modelPhoto').innerHTML = foto
     ? `<div class="model-photo"><img src="${foto.dataUrl}" alt="Foto do modelo"><button type="button" id="modelRemove" aria-label="Remover foto do modelo">✕</button></div>`
     : '';
+  if(foto) el('modelPhoto').querySelector('img').addEventListener('click', e=>{
+    const r = e.target.getBoundingClientRect();
+    ajustarRosto(l.id, { x:(e.clientX - r.left)/r.width, y:(e.clientY - r.top)/r.height }, 0);
+  });
   if(foto) el('modelRemove').addEventListener('click', ()=>{
     modelos[l.id].foto = null;
+    delete modelos[l.id].rosto; delete modelos[l.id].foco;
     modeloAlterado(l.id, 0);
     renderModelCard();
   });
@@ -3042,14 +3106,17 @@ function apagarModelo(loteId){
 
 async function setModelPhoto(fileList){
   const l = activeLote();
-  if(!l) return;
+  if(!l || !modeloLiberado) return;
   const all = Array.from(fileList || []);
   const files = all.filter(isImageFile);
   if(!files.length){ showToast(all.length ? 'Esse arquivo não é uma imagem (use JPG, PNG ou WEBP)' : 'Não encontrei o arquivo. Salve a imagem no computador e arraste o arquivo.', 3000); return; }
   if(files.length > 1) showToast('É só 1 foto do modelo. Usei a primeira.', 2800);
   try{
     const foto = await compressImage(files[0], 1400, 0.88);
-    ensureModelo(l.id).foto = foto;
+    const m = ensureModelo(l.id);
+    m.foto = foto;
+    delete m.foco; delete m.rosto;
+    await gerarRosto(m);
     modeloAlterado(l.id, 0);
     renderModelCard();
   }catch(e){ showToast('Não consegui ler essa imagem'); }
@@ -3075,6 +3142,10 @@ function bindModelCard(){
     setModelPhoto(e.dataTransfer ? e.dataTransfer.files : null);
   });
   dz.addEventListener('keydown', e=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); el('model_photo_input').click(); } });
+  el('model_zoom').addEventListener('input', e=>{
+    const l = activeLote();
+    if(l) ajustarRosto(l.id, { zoom:parseFloat(e.target.value) }, 500);
+  });
   const ta = el('model_obs');
   ta.addEventListener('input', ()=>{
     const l = activeLote();
@@ -3138,8 +3209,22 @@ function drawModelPage(doc, loteId, m, pageW, pageH, margin){
     tem_foto:!!m.foto,
     foto_largura: m.foto ? m.foto.width : 0,
     foto_altura: m.foto ? m.foto.height : 0,
+    rosto_px: m.rosto ? ROSTO_PX : 0,
     obs:(m.obs||'').trim()
   }};
+}
+
+const BOLA_D = 26;   // diâmetro da bolinha, em mm
+function drawFaceBubble(doc, rosto, alias, pageW, margin){
+  const r = BOLA_D/2, cx = pageW - margin - r, cy = 8 + r;
+  doc.setFillColor(...MODEL_C);
+  doc.circle(cx, cy, r + 0.9, 'F');
+  doc.saveGraphicsState();
+  doc.circle(cx, cy, r, null);
+  doc.clip();
+  doc.discardPath();
+  doc.addImage(rosto, 'JPEG', cx - r, cy - r, BOLA_D, BOLA_D, alias);
+  doc.restoreGraphicsState();
 }
 
 /* ----- utilidades ----- */
@@ -4423,9 +4508,11 @@ function buildCompactData(r){
   put('calcado_txt', s.calcado_txt);
   put('calcado_qtd_fotos', (s.calcado_fotos||[]).length);
   put('obs', s.obs);
-  put('lote_id', s.lote_id || '');
-  const mod = modeloDoLote(s.lote_id);
-  put('modelo_id', mod ? mod._id : '');
+  if(modeloLiberado){
+    put('lote_id', s.lote_id || '');
+    const mod = modeloDoLote(s.lote_id);
+    put('modelo_id', mod ? mod._id : '');
+  }
 
   return JSON.stringify(compact);
 }
@@ -4472,12 +4559,12 @@ function dataRows(s){
 }
 
 // cabeçalho/rodapé comuns em toda página, com o logo
-function drawChrome(doc, pageW, pageH, margin, pageNum, totalPages, semLogo){
+function drawChrome(doc, pageW, pageH, margin, pageNum, totalPages, semLogo, recuoLogo){
   // logo no topo direito (pequeno, discreto) — a capa já tem seu próprio logo grande
   if(pageNum !== 1 && !semLogo){
     try{
       const lw = 30, lh = lw * 286/935;
-      doc.addImage(LOGO_DATA_URI, 'PNG', pageW - margin - lw, 7, lw, lh);
+      doc.addImage(LOGO_DATA_URI, 'PNG', pageW - margin - (recuoLogo || 0) - lw, 7, lw, lh);
     }catch(e){}
   }
   // rodapé
@@ -4682,10 +4769,15 @@ function buildPdfDoc(list, opts){
   });
 
   // ---------- PÁGINAS DE REFERÊNCIA ----------
+  const bolinhas = new Map();   // número da página -> modelo do lote daquela referência
   sortedRefs.forEach((r, idx)=>{
     doc.addPage();
     const firstPageOfRef = doc.internal.getNumberOfPages();
     const s = r.state;
+    const mod = modeloDoLote(s.lote_id);
+    const rosto = mod && mod.foto && mod.rosto;
+    const topo = rosto ? 40 : 30;               // páginas de continuação começam abaixo da bolinha
+    const metaDir = pageW - margin - (rosto ? BOLA_D + 5 : 0);
     let cy = 30;
 
     // faixa de título (cinza claro, texto preto)
@@ -4703,7 +4795,10 @@ function buildPdfDoc(list, opts){
     const metaParts = [s.grade || 'sem grade', s.genero==='menino'?'Masculino':'Feminino'];
     if(s.variante) metaParts.unshift('Var. ' + s.variante);
     if(opts.loteNomeDe && opts.loteNomeDe(s)) metaParts.push(opts.loteNomeDe(s));
-    doc.text(metaParts.join('  ·  '), pageW - margin, 30, { align:'right' });
+    const meta = metaParts.join('  ·  ');
+    const espaco = metaDir - margin - 42;
+    if(doc.getTextWidth(meta) > espaco) doc.setFontSize(9.5 * espaco / doc.getTextWidth(meta));
+    doc.text(meta, metaDir, 30, { align:'right' });
 
     // selo CONCEITO
     if(s.foto_conceito){
@@ -4757,7 +4852,7 @@ function buildPdfDoc(list, opts){
 
       if(cy > pageH - 30){
         doc.addPage();
-        cy = 30;
+        cy = topo;
       }
     });
 
@@ -4765,7 +4860,7 @@ function buildPdfDoc(list, opts){
     const photos = collectPhotos(s);
     if(photos.length){
       cy += 6;
-      if(cy > pageH - 60){ doc.addPage(); cy = 30; }
+      if(cy > pageH - 60){ doc.addPage(); cy = topo; }
       doc.setFont('helvetica','bold');
       doc.setFontSize(8.5);
       doc.setTextColor(...GREY.mid);
@@ -4784,7 +4879,7 @@ function buildPdfDoc(list, opts){
         if(col === 0 && i > 0){ cy += cellH + gap; }
         if(cy + cellH > pageH - 18){
           doc.addPage();
-          cy = 30;
+          cy = topo;
         }
         const x = margin + col * (cellW + gap);
         // moldura
@@ -4806,6 +4901,10 @@ function buildPdfDoc(list, opts){
         doc.text(cap[0], x, cy + imgH + 4);
       });
       cy += cellH;
+    }
+
+    if(rosto){
+      for(let p = firstPageOfRef; p <= doc.internal.getNumberOfPages(); p++) bolinhas.set(p, mod);
     }
 
     // ---------- dados técnicos ocultos — sempre na PRIMEIRA página da referência,
@@ -4850,7 +4949,9 @@ function buildPdfDoc(list, opts){
   const totalPages = doc.internal.getNumberOfPages();
   for(let p=1; p<=totalPages; p++){
     doc.setPage(p);
-    drawChrome(doc, pageW, pageH, margin, p, totalPages, modelPages.has(p));
+    const mod = bolinhas.get(p);
+    drawChrome(doc, pageW, pageH, margin, p, totalPages, modelPages.has(p), mod ? BOLA_D + 5 : 0);
+    if(mod) drawFaceBubble(doc, mod.rosto, 'rosto_' + mod._id, pageW, margin);
   }
 
   return doc;
@@ -4948,6 +5049,7 @@ async function doLogout(){
   await flushModelos();
   await sb.auth.signOut();
   modelos = {};
+  modeloLiberado = false;
   _modelShownLote = null;
   refs = [];
   lotes = [];
@@ -5021,7 +5123,7 @@ function bindActions(){
 }
 
 function renderLogoFooter(){
-  el('logoFooter').innerHTML = `<img src="${LOGO_DATA_URI}" alt="AI Creative Studio"><div class="version-tag">Versão 4.1</div>`;
+  el('logoFooter').innerHTML = `<img src="${LOGO_DATA_URI}" alt="AI Creative Studio"><div class="version-tag">Versão 4.2</div>`;
 }
 
 (async function init(){
