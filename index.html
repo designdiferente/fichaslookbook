@@ -548,7 +548,7 @@
   header .inner{position:relative;}
 
   /* =====================================================================
-     Versão 4.0: refinamentos do layout interno (a tela de login não muda)
+     Versão 4.1: refinamentos do layout interno (a tela de login não muda)
      ===================================================================== */
   :root{
     --font-display:'Fraunces', Georgia, 'Times New Roman', serif;
@@ -1702,6 +1702,38 @@ body.rp-open{ overflow:hidden; }
     #appScreen .qfield > .qual-wrap, #appScreen .qfield > .radio-pills{ margin-left:0; }
   }
 
+
+  /* ---------- modelo do lookbook (por lote) ---------- */
+  #appScreen .model-card{ --model:#D6246E; --model-soft:rgba(214,36,110,.09); padding:12px; }
+  #appScreen .model-card.has-model{ border-color:rgba(214,36,110,.45); }
+  #appScreen .model-toggle{
+    width:100%; display:flex; align-items:center; gap:12px; text-align:left;
+    background:var(--model-soft); border:1.5px solid transparent; border-radius:12px;
+    padding:12px 14px; cursor:pointer; font-family:var(--font-main); color:var(--ink);
+  }
+  #appScreen .model-toggle:hover, #appScreen .model-toggle:focus-visible{ border-color:var(--model); outline:none; }
+  .model-avatar{
+    width:44px; height:44px; flex-shrink:0; border-radius:50%; overflow:hidden;
+    display:grid; place-items:center; background:var(--model); color:#fff;
+  }
+  .model-avatar img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .model-avatar svg{ width:22px; height:22px; }
+  .model-toggle-text{ display:flex; flex-direction:column; flex:1; min-width:0; }
+  .model-toggle-title{ font-weight:700; font-size:14.5px; line-height:1.35; }
+  .model-toggle-sub{ font-size:12.5px; color:var(--ink-soft); }
+  .model-chev{ color:var(--model); font-size:20px; font-weight:700; line-height:1; }
+  .model-body{ padding:4px 4px 2px; }
+  .model-body[hidden]{ display:none; }
+  #appScreen .model-body .dropzone{ --accent:var(--model); --accent-soft:var(--model-soft); }
+  .model-photo{ margin-top:12px; position:relative; width:max-content; max-width:100%; }
+  .model-photo img{ display:block; max-width:100%; max-height:260px; border-radius:12px; border:3px solid var(--model); }
+  .model-photo button{
+    position:absolute; top:9px; right:9px; width:28px; height:28px; border:none; border-radius:50%;
+    background:rgba(20,18,16,.65); color:#fff; cursor:pointer;
+  }
+  .model-body label.f-label{ display:block; margin-top:14px; }
+  .model-body textarea{ min-height:64px; }
+  .model-foot{ display:flex; justify-content:space-between; gap:10px; font-size:12px; color:var(--ink-soft); margin-top:6px; }
 </style>
 </head>
 <body>
@@ -1791,6 +1823,33 @@ body.rp-open{ overflow:hidden; }
 <div class="wrap">
 
   <div class="lote-bar" id="loteBar"></div>
+
+  <div class="card model-card" id="modelCard">
+    <button type="button" class="model-toggle" id="modelToggle" aria-expanded="false" aria-controls="modelBody">
+      <span class="model-avatar" id="modelAvatar"></span>
+      <span class="model-toggle-text">
+        <span class="model-toggle-title">Qual modelo para este lookbook? (Opcional)</span>
+        <span class="model-toggle-sub" id="modelSub"></span>
+      </span>
+      <span class="model-chev" id="modelChev" aria-hidden="true">+</span>
+    </button>
+    <div class="model-body" id="modelBody" hidden>
+      <div class="photo-slot">
+        <label class="dropzone" id="model_drop" for="model_photo_input" tabindex="0" role="button">
+          <span class="dz-icon"><span class="dz-ic-up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"/><path d="m7 9 5-5 5 5"/><path d="M20 15v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3"/></svg></span></span>
+          <span class="dz-body">
+            <span class="dz-text" id="modelDzText"></span>
+            <span class="dz-sub">Apenas 1 foto do modelo</span>
+          </span>
+        </label>
+        <input type="file" accept="image/*" id="model_photo_input" style="display:none;">
+      </div>
+      <div id="modelPhoto"></div>
+      <label class="f-label" for="model_obs">Observação sobre o modelo</label>
+      <textarea id="model_obs" rows="2" maxlength="300" placeholder="ex: manter o mesmo cabelo da foto"></textarea>
+      <div class="model-foot"><span>Vale para todas as referências deste lote.</span><span id="modelStatus" aria-live="polite"></span></div>
+    </div>
+  </div>
 
   <div class="card concept-card" id="conceptCard">
     <div class="concept-row" id="conceptToggle" role="checkbox" aria-checked="false" tabindex="0">
@@ -2135,20 +2194,20 @@ function bindRadioPills(containerId, key){
   });
 }
 
-function compressImage(file){
+function compressImage(file, maxSide, quality){
   return new Promise((resolve,reject)=>{
     const reader = new FileReader();
     reader.onload = e=>{
       const img = new Image();
       img.onload = ()=>{
-        const maxDim = 900;
+        const maxDim = maxSide || 900;
         let w = img.width, h = img.height;
         if(w>h && w>maxDim){ h = Math.round(h*maxDim/w); w = maxDim; }
         else if(h>=w && h>maxDim){ w = Math.round(w*maxDim/h); h = maxDim; }
         const canvas = document.createElement('canvas');
         canvas.width=w; canvas.height=h;
         canvas.getContext('2d').drawImage(img,0,0,w,h);
-        resolve({dataUrl: canvas.toDataURL('image/jpeg',0.72), width:w, height:h});
+        resolve({dataUrl: canvas.toDataURL('image/jpeg', quality || 0.72), width:w, height:h});
       };
       img.onerror = reject;
       img.src = e.target.result;
@@ -2815,7 +2874,9 @@ async function loadFichasFromSupabase(){
       showToast('Não consegui carregar suas fichas — verifique sua internet');
       return;
     }
-    refs = (data||[]).map(row=>({ state: row.data, savedAt: new Date(row.updated_at).getTime() }));
+    modelos = {};
+    (data||[]).filter(row=>row.data && row.data._tipo===MODELO_TIPO).forEach(row=>{ modelos[row.data.lote_id] = row.data; });
+    refs = (data||[]).filter(row=>!(row.data && row.data._tipo===MODELO_TIPO)).map(row=>({ state: row.data, savedAt: new Date(row.updated_at).getTime() }));
     try{
       const { data: u } = await sb.auth.getUser();
       currentUserId = u && u.user ? u.user.id : null;
@@ -2871,6 +2932,215 @@ const IC = {
   list:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
   stack:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>'
 };
+
+/* ---------- MODELO DO LOOKBOOK (1 por lote, opcional) ----------
+   Fica na mesma tabela "fichas", em uma linha própria marcada com data._tipo = 'modelo_lote'.
+   Não vai nos metadados do usuário porque a foto é grande demais para o token de login. */
+const MODELO_TIPO = 'modelo_lote';
+let modelos = {};            // lote_id -> registro do modelo
+let _modelOpen = false;
+let _modelShownLote = null;
+const _modelTimers = {};
+let _modelQueue = Promise.resolve();
+const MODEL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>';
+
+function modeloDoLote(id){
+  const m = modelos[id];
+  return (m && (m.foto || (m.obs||'').trim())) ? m : null;
+}
+function ensureModelo(loteId){
+  if(!modelos[loteId]) modelos[loteId] = { _tipo:MODELO_TIPO, _id:makeId(), lote_id:loteId, foto:null, obs:'' };
+  return modelos[loteId];
+}
+function setModelStatus(t){ const n = el('modelStatus'); if(n) n.textContent = t; }
+
+function renderModelCard(){
+  const l = activeLote();
+  const card = el('modelCard');
+  if(!card) return;
+  if(!l){ card.style.display = 'none'; return; }
+  card.style.display = '';
+  const trocou = _modelShownLote !== l.id;
+  if(trocou){ _modelShownLote = l.id; _modelOpen = false; setModelStatus(''); }
+  const m = modelos[l.id];
+  const foto = m && m.foto;
+  const obs = (m && m.obs) || '';
+  card.classList.toggle('has-model', !!modeloDoLote(l.id));
+  el('modelBody').hidden = !_modelOpen;
+  el('modelToggle').setAttribute('aria-expanded', _modelOpen ? 'true' : 'false');
+  el('modelChev').textContent = _modelOpen ? '−' : '+';
+  el('modelAvatar').innerHTML = foto ? `<img src="${foto.dataUrl}" alt="">` : MODEL_ICON;
+  el('modelSub').textContent = foto ? 'Foto do modelo adicionada no ' + lf(l)
+    : (obs.trim() ? 'Observação adicionada no ' + lf(l) : 'Toque para adicionar foto e observação');
+  el('modelDzText').innerHTML = foto
+    ? '<span class="dz-desk"><b>Arraste outra foto</b> para trocar</span><span class="dz-touch"><b>Toque para trocar a foto</b></span>'
+    : '<span class="dz-desk"><b>Arraste a foto aqui</b> ou clique para escolher</span><span class="dz-touch"><b>Toque para adicionar a foto</b></span>';
+  el('modelPhoto').innerHTML = foto
+    ? `<div class="model-photo"><img src="${foto.dataUrl}" alt="Foto do modelo"><button type="button" id="modelRemove" aria-label="Remover foto do modelo">✕</button></div>`
+    : '';
+  if(foto) el('modelRemove').addEventListener('click', ()=>{
+    modelos[l.id].foto = null;
+    modeloAlterado(l.id, 0);
+    renderModelCard();
+  });
+  const ta = el('model_obs');
+  if(trocou || document.activeElement !== ta) ta.value = obs;
+}
+
+function modeloAlterado(loteId, delay){
+  markLoteChanged(loteId);
+  setModelStatus('Salvando…');
+  clearTimeout(_modelTimers[loteId]);
+  _modelTimers[loteId] = setTimeout(()=> salvarModelo(loteId), delay);
+}
+
+function salvarModelo(loteId){
+  clearTimeout(_modelTimers[loteId]);
+  delete _modelTimers[loteId];
+  const m = modelos[loteId];
+  if(!m) return _modelQueue;
+  const snap = JSON.parse(JSON.stringify(m));
+  const l = loteById(loteId);
+  snap.lote_nome = l ? l.nome : (snap.lote_nome || '');
+  _modelQueue = _modelQueue.then(async ()=>{
+    try{
+      let res;
+      if(!snap.foto && !(snap.obs||'').trim()){
+        res = await sb.from('fichas').delete().eq('id', snap._id);
+      }else{
+        const { data: u } = await sb.auth.getUser();
+        if(!u || !u.user) throw new Error('sessao');
+        res = await sb.from('fichas').upsert({ id:snap._id, user_id:u.user.id, codigo:'__MODELO__', data:snap, updated_at:new Date().toISOString() }, { onConflict:'id' });
+      }
+      if(res.error) throw res.error;
+      setModelStatus('✓ Salvo');
+      renderLoteBar();
+      renderDownloadCard();
+    }catch(e){
+      setModelStatus('Não salvou');
+      showToast('Não consegui salvar o modelo. Verifique sua internet e tente de novo.', 3200);
+    }
+  });
+  return _modelQueue;
+}
+
+function flushModelos(){
+  Object.keys(_modelTimers).forEach(salvarModelo);
+  return _modelQueue;
+}
+
+function apagarModelo(loteId){
+  clearTimeout(_modelTimers[loteId]);
+  delete _modelTimers[loteId];
+  const m = modelos[loteId];
+  if(!m) return;
+  delete modelos[loteId];
+  _modelQueue = _modelQueue.then(async ()=>{
+    try{ await sb.from('fichas').delete().eq('id', m._id); }catch(e){}
+  });
+}
+
+async function setModelPhoto(fileList){
+  const l = activeLote();
+  if(!l) return;
+  const all = Array.from(fileList || []);
+  const files = all.filter(isImageFile);
+  if(!files.length){ showToast(all.length ? 'Esse arquivo não é uma imagem (use JPG, PNG ou WEBP)' : 'Não encontrei o arquivo. Salve a imagem no computador e arraste o arquivo.', 3000); return; }
+  if(files.length > 1) showToast('É só 1 foto do modelo. Usei a primeira.', 2800);
+  try{
+    const foto = await compressImage(files[0], 1400, 0.88);
+    ensureModelo(l.id).foto = foto;
+    modeloAlterado(l.id, 0);
+    renderModelCard();
+  }catch(e){ showToast('Não consegui ler essa imagem'); }
+}
+
+function bindModelCard(){
+  el('modelToggle').addEventListener('click', ()=>{ _modelOpen = !_modelOpen; renderModelCard(); });
+  el('model_photo_input').addEventListener('change', e=>{
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if(files.length) setModelPhoto(files);
+  });
+  const dz = el('model_drop');
+  let depth = 0;
+  dz.addEventListener('dragenter', e=>{ if(!hasDraggedFiles(e)) return; e.preventDefault(); depth++; dz.classList.add('dragover'); });
+  dz.addEventListener('dragover', e=>{ if(!hasDraggedFiles(e)) return; e.preventDefault(); if(e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; });
+  dz.addEventListener('dragleave', e=>{ if(!hasDraggedFiles(e)) return; depth = Math.max(0, depth-1); if(!depth) dz.classList.remove('dragover'); });
+  dz.addEventListener('drop', e=>{
+    e.preventDefault();
+    depth = 0; dz.classList.remove('dragover');
+    if(!hasDraggedFiles(e)) return;
+    clearPageDrag();
+    setModelPhoto(e.dataTransfer ? e.dataTransfer.files : null);
+  });
+  dz.addEventListener('keydown', e=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); el('model_photo_input').click(); } });
+  const ta = el('model_obs');
+  ta.addEventListener('input', ()=>{
+    const l = activeLote();
+    if(!l) return;
+    ensureModelo(l.id).obs = ta.value;
+    el('modelCard').classList.toggle('has-model', !!modeloDoLote(l.id));
+    modeloAlterado(l.id, 800);
+  });
+  ta.addEventListener('blur', ()=>{ flushModelos(); renderModelCard(); });
+}
+
+/* ----- página do modelo no PDF (contrato lido pelo site de prompts) ----- */
+const MODEL_C = [214,36,110];
+
+// JSON só com ASCII e sem espaços: não perde acento nem espaço na quebra de linhas do PDF
+function asciiJson(obj){
+  return JSON.stringify(obj).replace(/[\u0020\u007f-\uffff]/g, c=> '\\u' + c.charCodeAt(0).toString(16).padStart(4,'0'));
+}
+
+function drawModelPage(doc, loteId, m, pageW, pageH, margin){
+  doc.addPage();
+  const page = doc.internal.getNumberOfPages();
+  const contentW = pageW - margin*2;
+  const l = loteById(loteId);
+  const loteNome = l ? l.nome : (m.lote_nome || '');
+
+  doc.setFillColor(...MODEL_C);
+  doc.rect(0, 0, pageW, 40, 'F');
+  doc.setTextColor(255,255,255);
+  doc.setFont('helvetica','bold'); doc.setFontSize(20);
+  doc.text('MODELO DESTE LOOKBOOK', margin, 21);
+  doc.setFont('helvetica','normal'); doc.setFontSize(11);
+  doc.text(loteNome, margin, 31);
+
+  let cy = 50;
+  const maxH = 180;
+  if(m.foto){
+    const ratio = m.foto.width / m.foto.height;
+    let w = contentW - 8, h = w / ratio;
+    if(h > maxH){ h = maxH; w = h * ratio; }
+    const x = (pageW - w) / 2;
+    doc.setFillColor(...MODEL_C);
+    doc.rect(x - 2.5, cy - 2.5, w + 5, h + 5, 'F');
+    doc.addImage(m.foto.dataUrl, 'JPEG', x, cy, w, h);
+    cy += h + 14;
+  }else{
+    doc.setTextColor(...GREY.sub); doc.setFontSize(11);
+    doc.text('Nenhuma foto enviada. Ver observação abaixo.', margin, cy + 4);
+    cy += 18;
+  }
+
+  doc.setFont('helvetica','bold'); doc.setFontSize(8.5); doc.setTextColor(...MODEL_C);
+  doc.text('OBSERVAÇÃO SOBRE O MODELO', margin, cy);
+  doc.setFont('helvetica','normal'); doc.setFontSize(11); doc.setTextColor(...GREY.ink);
+  const obsLines = doc.splitTextToSize((m.obs||'').trim() || 'Sem observação', contentW).slice(0, Math.max(1, Math.floor((pageH - 18 - cy - 7) / 4.9)));
+  doc.text(obsLines, margin, cy + 7);
+
+  return { page, data: {
+    _tipo:'modelo_lookbook', _versao:1,
+    modelo_id:m._id, lote_id:loteId, lote_nome:loteNome,
+    tem_foto:!!m.foto,
+    foto_largura: m.foto ? m.foto.width : 0,
+    foto_altura: m.foto ? m.foto.height : 0,
+    obs:(m.obs||'').trim()
+  }};
+}
 
 /* ----- utilidades ----- */
 function loteById(id){ return lotes.find(l=>l.id===id) || null; }
@@ -2969,6 +3239,9 @@ function reconcileLotes(){
       mudouLotes = true;
     }
   });
+  Object.keys(modelos).forEach(lid=>{
+    if(!loteById(lid)){ lotes.push(makeLote(modelos[lid].lote_nome || 'Lote recuperado', lid)); mudouLotes = true; }
+  });
   if(!lotes.length){ lotes.push(makeLote('Lote 1')); mudouLotes = true; }
   const primeiro = lotes[0];
   refs.forEach(r=>{
@@ -2999,6 +3272,7 @@ async function upsertRefs(list, touch){
 
 /* ----- desenho da interface ----- */
 function renderLotes(){
+  renderModelCard();
   renderLoteTabs();
   renderLoteBar();
   renderDownloadCard();
@@ -3251,10 +3525,19 @@ function askDeleteLote(id){
   const lista = refsInLote(id);
   const n = lista.length;
   const outros = lotes.filter(x=>x.id!==id);
-  if(!n){ removeLote(id); showToast(cap(lf(l)) + ' excluído'); return; }
+  if(!n && !modeloDoLote(id)){ removeLote(id); showToast(cap(lf(l)) + ' excluído'); return; }
+  if(!n){
+    openModal(`
+      <h3>Excluir o ${esc(lf(l))}?</h3>
+      <div class="lb-sub">A foto e a observação do <b>modelo</b> deste lote serão apagadas.</div>
+      <div class="lb-actions"><button type="button" class="lb-btn" data-close>Cancelar</button><button type="button" class="lb-btn danger" id="mdDelModel">Excluir lote</button></div>`, m=>{
+      m.querySelector('#mdDelModel').addEventListener('click', ()=>{ closeModal(); removeLote(id); showToast(cap(lf(l)) + ' excluído'); });
+    });
+    return;
+  }
   openModal(`
     <h3>Excluir o ${esc(lf(l))}?</h3>
-    <div class="lb-sub">Ele tem <b>${plural(n,'referência','referências')}</b>. O que fazer com ${n===1?'ela':'elas'}?</div>
+    <div class="lb-sub">Ele tem <b>${plural(n,'referência','referências')}</b>. O que fazer com ${n===1?'ela':'elas'}?${modeloDoLote(id) ? ' O modelo definido neste lote será apagado.' : ''}</div>
     <div class="lb-choices">
       ${outros.map(o=>`<button type="button" class="lb-choice" data-to="${escAttr(o.id)}" style="--lc:${loteCor(o)}">
         <span class="tab-dot"></span>Mover para o ${esc(lf(o))}<small>e excluir este lote</small></button>`).join('')}
@@ -3293,6 +3576,7 @@ function askDeleteLote(id){
 function removeLote(id, preferId){
   const idx = lotes.findIndex(x=>x.id===id);
   if(idx < 0) return;
+  apagarModelo(id);
   lotes.splice(idx, 1);
   if(activeLoteId === id){
     activeLoteId = (preferId && loteById(preferId)) ? preferId : (lotes[Math.max(0, idx-1)] || lotes[0]).id;
@@ -4139,6 +4423,9 @@ function buildCompactData(r){
   put('calcado_txt', s.calcado_txt);
   put('calcado_qtd_fotos', (s.calcado_fotos||[]).length);
   put('obs', s.obs);
+  put('lote_id', s.lote_id || '');
+  const mod = modeloDoLote(s.lote_id);
+  put('modelo_id', mod ? mod._id : '');
 
   return JSON.stringify(compact);
 }
@@ -4185,9 +4472,9 @@ function dataRows(s){
 }
 
 // cabeçalho/rodapé comuns em toda página, com o logo
-function drawChrome(doc, pageW, pageH, margin, pageNum, totalPages){
+function drawChrome(doc, pageW, pageH, margin, pageNum, totalPages, semLogo){
   // logo no topo direito (pequeno, discreto) — a capa já tem seu próprio logo grande
-  if(pageNum !== 1){
+  if(pageNum !== 1 && !semLogo){
     try{
       const lw = 30, lh = lw * 286/935;
       doc.addImage(LOGO_DATA_URI, 'PNG', pageW - margin - lw, 7, lw, lh);
@@ -4308,6 +4595,21 @@ function buildPdfDoc(list, opts){
     return y;
   }
 
+  // lotes deste PDF que têm modelo definido (na ordem das abas)
+  const lotesComModelo = Array.from(new Set(sortedRefs.map(r=>r.state.lote_id)))
+    .filter(id=>modeloDoLote(id))
+    .sort((a,b)=> lotes.findIndex(l=>l.id===a) - lotes.findIndex(l=>l.id===b));
+  if(lotesComModelo.length){
+    const txt = lotesComModelo.length === 1 ? 'MODELO DEFINIDO: VER PÁGINA 2'
+      : 'MODELOS DEFINIDOS: PÁGINAS 2 A ' + (lotesComModelo.length + 1);
+    doc.setFont('helvetica','bold'); doc.setFontSize(7.5);
+    const tw = doc.getTextWidth(txt) + 7;
+    doc.setFillColor(...MODEL_C);
+    doc.roundedRect(pageW - margin - tw, 36.3, tw, 6, 1.5, 1.5, 'F');
+    doc.setTextColor(255,255,255);
+    doc.text(txt, pageW - margin - tw/2, 40.4, { align:'center' });
+  }
+
   const legendEndY = drawLegend(LEGEND_ITEMS, margin, 46, pageW - margin);
 
   // ---------- lista em colunas — todas as referências na mesma página ----------
@@ -4365,6 +4667,19 @@ function buildPdfDoc(list, opts){
   });
 
   // (cabeçalho/rodapé de todas as páginas são aplicados numa passada final, depois de sabermos o total)
+
+  // ---------- PÁGINAS DE MODELO: sempre logo depois da capa e antes de qualquer referência ----------
+  const modelPages = new Set();
+  lotesComModelo.forEach(loteId=>{
+    const { page, data } = drawModelPage(doc, loteId, modeloDoLote(loteId), pageW, pageH, margin);
+    modelPages.add(page);
+    doc.setFont('courier','normal'); doc.setFontSize(4); doc.setTextColor(248,248,248);
+    let vx = pageW - 5;
+    chunkByWidth(doc, asciiJson(data), pageH - 66).forEach(line=>{
+      doc.text(line, vx, pageH - 13, { angle: 90 });
+      vx -= 2.3;
+    });
+  });
 
   // ---------- PÁGINAS DE REFERÊNCIA ----------
   sortedRefs.forEach((r, idx)=>{
@@ -4535,7 +4850,7 @@ function buildPdfDoc(list, opts){
   const totalPages = doc.internal.getNumberOfPages();
   for(let p=1; p<=totalPages; p++){
     doc.setPage(p);
-    drawChrome(doc, pageW, pageH, margin, p, totalPages);
+    drawChrome(doc, pageW, pageH, margin, p, totalPages, modelPages.has(p));
   }
 
   return doc;
@@ -4630,7 +4945,10 @@ async function enterApp(){
 }
 
 async function doLogout(){
+  await flushModelos();
   await sb.auth.signOut();
+  modelos = {};
+  _modelShownLote = null;
   refs = [];
   lotes = [];
   activeLoteId = null;
@@ -4703,7 +5021,7 @@ function bindActions(){
 }
 
 function renderLogoFooter(){
-  el('logoFooter').innerHTML = `<img src="${LOGO_DATA_URI}" alt="AI Creative Studio"><div class="version-tag">Versão 4.0</div>`;
+  el('logoFooter').innerHTML = `<img src="${LOGO_DATA_URI}" alt="AI Creative Studio"><div class="version-tag">Versão 4.1</div>`;
 }
 
 (async function init(){
@@ -4715,6 +5033,7 @@ function renderLogoFooter(){
   bindComprimento();
   bindHeader();
   bindActions();
+  bindModelCard();
   bindLotes();
   decorateIcons();
   bindLoginScreen();
